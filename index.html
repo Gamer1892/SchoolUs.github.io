@@ -1,0 +1,218 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Lights Out</title>
+<meta name="claude:search" content="Lights Out is a top-down horror game set on a dark spaceship for 3 or more astronauts who join with a lobby code. One is a hidden imposter; the crew repair the ship, report bodies and vote.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grenze+Gotisch:wght@700&family=Atkinson+Hyperlegible&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#060a14;--ink:#d5deea;--amber:#e8b45a;--line:#2c3a55}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 "Atkinson Hyperlegible",sans-serif}
+body{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+section{display:none;height:100%;box-sizing:border-box;flex-direction:column;justify-content:center;gap:14px;max-width:420px;margin:auto;padding:24px}
+section.on{display:flex}
+h1{font:700 clamp(48px,15vw,88px)/1 "Grenze Gotisch",serif;margin:0;color:var(--amber)}
+button,input{font:inherit;padding:12px 16px;border:1px solid var(--line);background:#0d1424;color:var(--ink);border-radius:4px}
+button{cursor:pointer}button:hover:enabled,button:focus-visible,input:focus-visible{border-color:var(--amber);outline:none}
+button:disabled{opacity:.35}input{text-transform:uppercase;letter-spacing:.3em;font-size:24px}
+p{margin:0}
+#game{max-width:none;padding:0;position:relative}canvas{width:100%;height:100%;display:block;touch-action:none}
+#hud{position:absolute;top:10px;left:14px;right:14px;pointer-events:none;text-shadow:0 0 4px #000}
+#acts{position:absolute;right:14px;bottom:14px;display:flex;gap:8px}
+#panel{position:absolute;inset:0;display:none;background:#060a14ee;flex-direction:column;justify-content:center;align-items:center;gap:10px;overflow:auto}
+#panel button{min-width:220px}
+#sw{display:flex;flex-wrap:wrap;gap:8px}#sw button{width:34px;height:34px;padding:0;border-radius:50%}#sw button[aria-pressed=true]{outline:3px solid #fff;outline-offset:2px}
+#list{display:flex;flex-wrap:wrap;gap:4px 14px}#size{display:flex;align-items:center;gap:10px}#acts{flex-wrap:wrap;justify-content:flex-end;left:14px}
+[hidden]{display:none!important}section{overflow:auto;justify-content:safe center}
+</style>
+<body>
+<section id="menu" class="on"><h1>Lights Out</h1><input id="name" maxlength="12" placeholder="YOUR NAME" aria-label="Your name"><div id="sw"></div><button id="multi">Multiplayer</button><button id="solo">Explore the ship alone</button>
+<p>One of your crew is an imposter. Every suit looks the same.</p></section>
+<section id="join"><h1>Find your crew</h1><input id="code" maxlength="8" placeholder="CODE" aria-label="Lobby code" autocomplete="off">
+<button id="go">Join lobby</button><button id="make">Host a new lobby</button><p id="msg"></p><button class="back">Back to menu</button></section>
+<section id="lobby"><h1 id="title"></h1><p id="count"></p><div id="list"></div><div id="size"><button id="less" aria-label="Fewer players">−</button><span id="max"></span><button id="more" aria-label="More players">+</button></div><p id="wait"></p><button id="start">Start game</button><button class="back">Leave lobby</button></section>
+<section id="game"><canvas></canvas><p id="hud"></p><div id="acts"><button id="quit">Leave</button><button id="mapb">Map (M)</button><button id="report">Report body</button><button id="kill">Kill</button></div><div id="panel"></div></section>
+<script>
+const $=q=>document.querySelector(q),cv=$('canvas'),cx=cv.getContext('2d'),T=44;
+const rooms=[[1,8,7,8,'Engines'],[11,2,8,6,'Medbay'],[11,16,8,6,'Cargo hold'],[16,9,9,6,'Mess hall'],[23,2,8,6,'Reactor'],[23,16,8,6,'Oxygen'],[34,8,8,8,'Bridge']];
+const halls=[[8,11,8,2],[25,11,9,2],[14,8,2,8],[26,8,2,8],[19,4,4,2],[19,18,4,2]];
+const stations=[[3,9],[12,3],[12,20],[29,3],[29,20],[40,12]];
+const COL=['#f2f5f9','#d9434e','#3d6fe0','#3fae62','#f0cf45','#e8862f','#9a5fd0','#e878b0','#45c5cf','#8a6248'],HULL=[[0,6],[8,6],[10,0],[32,0],[36,6],[43,8],[47,12],[43,16],[36,18],[32,24],[10,24],[8,18],[0,18]];
+let pref=0,color=0,myName='',jt=0,size=10,mapOpen=false,listKey='';const walk={};
+try{pref=(+localStorage.getItem('c')||0)%10;myName=localStorage.getItem('n')||''}catch(e){}
+const who=id=>all().find(p=>p.peer===id),label=p=>String(p?.presence.name||'Astronaut').slice(0,12),colOf=p=>COL[p?.presence.c]||COL[0];
+function swatches(){$('#sw').replaceChildren(...COL.map((c,i)=>{const b=document.createElement('button');b.style.background=c;b.setAttribute('aria-label','Suit color '+(i+1));b.setAttribute('aria-pressed',i===pref);b.onclick=()=>{pref=i;try{localStorage.setItem('c',i)}catch(e){}swatches()};return b}))}
+function hull(X,Y){cx.beginPath();HULL.forEach(([x,y],i)=>cx[i?'lineTo':'moveTo'](X(x),Y(y)));cx.closePath();cx.fillStyle='#2b3652';cx.fill();cx.strokeStyle='#8fa1c4';cx.lineWidth=4;cx.stroke()}
+const open=(x,y)=>[...rooms,...halls].some(([a,b,w,h])=>x>=a&&x<a+w&&y>=b&&y<b+h);
+let api=null,ready=false,room=null,hosting=false,gid=0,seen=new Set(),playing=false,solo=false,me,G,keys={},touch=null,joinNo=0;
+const show=id=>document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===id));
+(async()=>{try{api=window.claude?await window.claude.use('room'):null}catch(e){}ready=true})();
+const all=()=>room?room.peers():[];
+const myId=()=>all().find(p=>p.sameTab)?.peer||'me';
+const set=o=>room&&room.presence(o).catch(()=>{});
+
+async function enter(c,host){
+  c=c.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(c.length<3){$('#msg').textContent='Type a code with at least 3 letters or numbers.';return}
+  if(!api){$('#msg').textContent=ready?'Multiplayer can’t connect here. Open the shared game page while signed in.':'Still connecting. Try again in a moment.';return}
+  const n=++joinNo;$('#msg').textContent='Joining…';
+  try{const r=await api.join('ship-'+c.toLowerCase());if(n!==joinNo){r.leave();return}
+    room=r;hosting=host;seen=new Set();jt=Date.now();size=10;color=pref;myName=$('#name').value.trim()||'Astronaut';await r.presence({host,g:0,game:null,t:jt,c:color,name:myName,size});$('#title').textContent=c;$('#msg').textContent='';show('lobby')
+  }catch(e){$('#msg').textContent='Couldn’t join that lobby. Try again.'}
+}
+function leave(){joinNo++;if(room)room.leave();room=null;playing=false;mapOpen=false;$('#panel').style.display='none';show('menu')}
+function begin(game){
+  solo=!room;gid=game.id;seen.add(gid);const id=myId(),n=Math.max(0,game.ids.indexOf(id));
+  mapOpen=false;if(solo){color=pref;myName=$('#name').value.trim()||'Astronaut'}G={...game,anim:0,id,dead:new Set(),cleared:new Set(),mn:0,meet:false,res:0,over:'',t0:Date.now()};
+  me={x:18+n%5*1.2,y:11+(n/5|0)*1.5,done:[],kills:[],hold:0,cool:15,used:false};
+  G.tasks=[0,1,2,3,4,5].sort(()=>Math.random()-.5).slice(0,3);
+  playing=true;keys={};touch=null;$('#panel').style.display='none';show('game');cv.width=cv.clientWidth;cv.height=cv.clientHeight;
+  set({g:gid,x:me.x,y:me.y,done:0,kills:[],meet:0,vote:null,res:null,over:null});
+  if(!solo)panel(id===G.imp?'You are the imposter':'You are a CrewMate',[[id===G.imp?'Stay hidden':'Get to work',()=>$('#panel').style.display='none']]);
+}
+function panel(title,buttons){
+  const p=$('#panel');p.replaceChildren();p.style.display='flex';
+  const h=document.createElement('h2');h.textContent=title;p.append(h);
+  for(const[t,f,off]of buttons){const b=document.createElement('button');b.textContent=t;b.disabled=!!off;b.onclick=f;p.append(b)}
+}
+const num=id=>label(who(id));
+const crew=()=>all().filter(p=>p.presence.g===gid&&G.ids.includes(p.peer));
+const alive=()=>crew().filter(p=>!G.dead.has(p.peer));
+const near=(a,b,d)=>Math.hypot(a.x-b.x,a.y-b.y)<d;
+const pos=p=>({x:+p.presence.x||0,y:+p.presence.y||0});
+
+function meeting(n){
+  G.mn=n;G.meet=true;G.until=Date.now()+60000;G.voted=null;G.dead.forEach(d=>G.cleared.add(d));ballot();
+}
+function ballot(){
+  G.shown=alive().length;
+  const out=G.dead.has(G.id)||G.voted!==null;
+  const vote=w=>{G.voted=w;set({vote:[G.mn,w]});ballot()};
+  panel(out?'Waiting for votes…':'Who is the imposter?',[...alive().map(p=>[num(p.peer)+(p.sameTab?' (you)':''),()=>vote(p.peer),out]),['Skip vote',()=>vote(''),out]]);
+}
+function referee(){
+  const c=crew(),host=c.find(p=>p.presence.host)||[...c].sort((a,b)=>a.peer<b.peer?-1:1)[0];return host
+}
+function sync(){
+  const c=crew(),ref=referee(),imp=c.find(p=>p.peer===G.imp);
+  if(imp&&Array.isArray(imp.presence.kills))imp.presence.kills.forEach(v=>{if(v===G.id&&!G.dead.has(v)){G.anim=Date.now();G.killer=colOf(imp);mapOpen=false}G.dead.add(v)});
+  const n=Math.max(0,...c.map(p=>+p.presence.meet||0));
+  if(!G.meet&&n>G.mn)meeting(n);
+  const res=ref?.presence.res;
+  if(G.meet&&Array.isArray(res)&&res[0]===G.mn){
+    G.meet=false;if(res[1]){G.dead.add(res[1]);G.cleared.add(res[1])}
+    me.x=18+Math.max(0,G.ids.indexOf(G.id))%5*1.2;me.y=11;me.cool=15;
+    panel(res[1]?num(res[1])+' was sent out the airlock':'Nobody was ejected',[['Back to the ship',()=>$('#panel').style.display='none']]);
+  }
+  if(G.meet){
+    if(alive().length!==G.shown)ballot();
+    if(ref?.sameTab&&G.res<G.mn){
+      const v=alive().map(p=>p.presence.vote).filter(v=>Array.isArray(v)&&v[0]===G.mn);
+      if(v.length>=alive().length||Date.now()>G.until){
+        const t={};v.forEach(([,w])=>t[w]=(t[w]||0)+1);
+        const s=Object.entries(t).sort((a,b)=>b[1]-a[1]);
+        G.res=G.mn;set({res:[G.mn,s[0]&&s[0][1]!==s[1]?.[1]?s[0][0]:'']})}
+    }
+  }
+  if(ref?.sameTab&&!G.over&&Date.now()-G.t0>5000){
+    const good=alive().filter(p=>p.peer!==G.imp),hands=c.filter(p=>p.peer!==G.imp);
+    const done=hands.reduce((s,p)=>s+(+p.presence.done||0),0);
+    const w=!imp||G.dead.has(G.imp)||(hands.length&&done>=hands.length*3)?'crew':good.length<=1&&!G.meet?'imp':'';
+    if(w)set({over:w});
+  }
+  const over=ref?.presence.over;
+  if(over&&Date.now()-G.anim>2600){playing=false;G.over=over;panel(over==='crew'?'CrewMates win':'The imposter wins',[[`The imposter was ${num(G.imp)}`,()=>{},true],['Back to lobby',()=>{set({g:0,game:null,over:null});$('#panel').style.display='none';show('lobby')}]])}
+}
+function update(dt){
+  if(!solo){sync();if(!playing||G.meet)return}
+  const ghost=G.dead.has(G.id),imp=G.id===G.imp;
+  let dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);
+  if(touch){dx=touch[0];dy=touch[1]}
+  const d=Math.hypot(dx,dy);me.moving=d>0&&$('#panel').style.display==='none';
+  if(me.moving){const s=.25,ok=(x,y)=>[[-s,-s],[s,-s],[-s,s],[s,s]].every(([a,b])=>open(x+a,y+b));
+    const nx=me.x+dx/d*4*dt,ny=me.y+dy/d*4*dt;if(ok(nx,me.y))me.x=nx;if(ok(me.x,ny))me.y=ny}
+  const i=G.tasks.find(i=>!me.done.includes(i)&&near(me,{x:stations[i][0]+.5,y:stations[i][1]+.5},1));
+  me.hold=!imp&&i!==undefined&&!me.moving?me.hold+dt:0;
+  if(me.hold>3){me.done.push(i);me.hold=0}
+  me.cool-=dt;
+  const targets=imp&&!ghost?alive().filter(p=>!p.sameTab&&near(me,pos(p),1.3)):[];
+  $('#kill').hidden=!imp||ghost;$('#kill').disabled=me.cool>0||!targets.length;$('#kill').textContent=me.cool>0?`Kill (${Math.ceil(me.cool)})`:'Kill';
+  me.target=targets[0]?.peer;
+  const body=!ghost&&crew().some(p=>G.dead.has(p.peer)&&!G.cleared.has(p.peer)&&near(me,pos(p),2));
+  $('#report').hidden=solo||!body;
+  $('#hud').textContent=(imp?'You are the imposter. Get close and kill.':`Repairs ${me.done.length}/3. Stand still on your yellow panels.`)+(ghost?' You are a ghost; finish your repairs.':'');
+  set({x:+me.x.toFixed(2),y:+me.y.toFixed(2),done:me.done.length});
+}
+function astronaut(x,y,tag,down,col,step=0){
+  cx.save();cx.translate(x,y);if(down)cx.rotate(Math.PI/2);
+  const box=(a,b,w,h,c,r=4)=>{cx.fillStyle=c;cx.beginPath();cx.roundRect(a,b,w,h,r);cx.fill()};
+  box(-13,-6,26,17,'#8793a6');const a=step?Math.sin(Date.now()/80)*4:0;box(-9,8,7,14+a,col);box(2,8,7,14-a,col);box(-9,19+a,8,5,'#4a5468',2);box(1,19-a,8,5,'#4a5468',2);cx.translate(0,-Math.abs(a)/3);
+  box(-15,-4-a/2,6,15,col);box(9,-4+a/2,6,15,col);box(-9,-6,18,17,col);box(-4,0,8,5,'#333c50',1);
+  cx.fillStyle=col;cx.beginPath();cx.arc(0,-14,11,0,7);cx.fill();box(-8,-19,16,10,'#1d3b63',5);box(-5,-17,5,2,'#9fd0ff',1);
+  cx.restore();if(tag){cx.fillStyle='#d5deea';cx.font='12px sans-serif';cx.textAlign='center';cx.fillText(tag,x,y-30)}
+}
+function draw(){
+  const w=cv.width,h=cv.height,ox=w/2-me.x*T,oy=h/2-me.y*T,X=x=>ox+x*T,Y=y=>oy+y*T;
+  cx.fillStyle='#04060d';cx.fillRect(0,0,w,h);
+  cx.fillStyle='#8ea3c4';for(let i=0;i<90;i++)cx.fillRect((i*197+ox*.2)%w,(i*89+oy*.2+h*9)%h,2,2);
+  hull(X,Y);[[0,8],[0,13]].forEach(([a,b])=>{cx.fillStyle='#e8862f';cx.fillRect(X(a)-30-Math.random()*25,Y(b)+20,60,T*2-40);cx.fillStyle='#56647f';cx.fillRect(X(a)-14,Y(b),T,T*3)});
+  cx.fillStyle='#9fd0ff';for(let x=11;x<32;x+=2){cx.fillRect(X(x),Y(.5),20,8);cx.fillRect(X(x),Y(23.3),20,8)}
+  const zone=[...rooms,...halls];
+  cx.fillStyle='#56647f';zone.forEach(([a,b,c,d])=>cx.fillRect(X(a)-9,Y(b)-9,c*T+18,d*T+18));
+  zone.forEach(([a,b,c,d,n])=>{cx.fillStyle=n?'#1c2740':'#151e33';cx.fillRect(X(a),Y(b),c*T,d*T);
+    cx.strokeStyle='#ffffff0f';cx.lineWidth=2;for(let i=0;i<c;i++)for(let j=0;j<d;j++)cx.strokeRect(X(a+i),Y(b+j),T,T);
+    if(n){cx.fillStyle='#4b5c80';[0,c-2].forEach(i=>{cx.fillRect(X(a+i)+8,Y(b)+3,T*2-16,12);cx.fillStyle='#45c5cf';cx.fillRect(X(a+i)+20,Y(b)+6,16,5);cx.fillStyle='#4b5c80'})}});
+  G.tasks.forEach(i=>{const[a,b]=stations[i];cx.fillStyle=me.done.includes(i)?'#4fbf7a':G.id===G.imp?'#5a4a2a':'#e8b45a';cx.fillRect(X(a)+8,Y(b)+10,T-16,T-22)});
+  if(me.hold){cx.fillStyle='#4fbf7a';cx.fillRect(w/2-30,h/2+32,me.hold*20,6)}
+  if(!solo)crew().forEach(p=>{if(p.sameTab)return;const q=pos(p),dead=G.dead.has(p.peer);
+    if(dead&&G.cleared.has(p.peer))return;if(!near(me,q,6)&&!G.dead.has(G.id))return;
+    const k=walk[p.peer]||(walk[p.peer]={x:q.x,y:q.y,at:0});if(k.x!==q.x||k.y!==q.y)Object.assign(k,{x:q.x,y:q.y,at:Date.now()});
+    astronaut(X(q.x),Y(q.y),label(p),dead,colOf(p),!dead&&Date.now()-k.at<150)});
+  astronaut(w/2,h/2,myName,false,COL[color],me.moving);
+  const g=cx.createRadialGradient(w/2,h/2,60,w/2,h/2,T*(G.id===G.imp?7:5.5));
+  g.addColorStop(0,'transparent');g.addColorStop(1,G.dead.has(G.id)?'rgba(0,0,0,.6)':'rgba(0,0,0,.96)');cx.fillStyle=g;cx.fillRect(0,0,w,h);
+  if(mapOpen){const k=Math.min(w/52,h/28),MX=x=>w/2+(x-23.5)*k,MY=y=>h/2+(y-12)*k;cx.fillStyle='#04060def';cx.fillRect(0,0,w,h);hull(MX,MY);
+    [...halls,...rooms].forEach(([a,b,c,d])=>{cx.fillStyle='#121a2e';cx.fillRect(MX(a),MY(b),c*k,d*k)});
+    cx.fillStyle='#fff';cx.textAlign='center';cx.font=`${Math.max(9,k*.9)}px sans-serif`;rooms.forEach(([a,b,c,d,n])=>cx.fillText(n,MX(a+c/2),MY(b+d/2)));
+    cx.fillStyle=COL[color];cx.beginPath();cx.arc(MX(me.x),MY(me.y),6,0,7);cx.fill()}
+  const e=Date.now()-G.anim;
+  if(e<2600){const R=Math.min(w,h,320)*.4,near=Math.min(1,e/700);cx.save();cx.translate(w/2,h*.38);cx.beginPath();cx.arc(0,0,R,0,7);cx.fillStyle='#3a1520';cx.fill();cx.strokeStyle='#fff';cx.lineWidth=5;cx.stroke();cx.clip();cx.scale(R/70,R/70);
+    astronaut(18,10,'',e>1100,COL[color]);astronaut(-60+near*40,10,'',false,G.killer,e<700);
+    if(e>800&&e<1300){cx.strokeStyle='#ffe66b';cx.lineWidth=4;cx.beginPath();[[-8,8],[0,-2],[4,12],[14,2]].forEach(([x,y],i)=>cx[i?'lineTo':'moveTo'](x,y));cx.stroke()}
+    cx.fillStyle='#fff';cx.textAlign='center';cx.font='bold 11px sans-serif';cx.fillText('You were killed!',0,52);cx.restore()}
+}
+let prev=0;
+function loop(t){const dt=Math.min(.05,(t-prev)/1000);prev=t;
+  if(room&&!playing&&$('#lobby').classList.contains('on')){
+    const ps=all(),me_=myId(),first=p=>p.presence.t<jt||(p.presence.t===jt&&p.peer<me_),rank=ps.filter(p=>!p.sameTab&&first(p)).length;
+    if(ps.some(p=>!p.sameTab&&p.presence.c===color&&first(p))){color=COL.findIndex((c,i)=>!ps.some(p=>!p.sameTab&&p.presence.c===i));if(color<0)color=0;set({c:color})}
+    const host=ps.find(p=>p.presence.host),game=host?.presence.game,busy=ps.some(p=>p.presence.g);
+    const max=hosting?size:Math.min(10,Math.max(3,+host?.presence.size||10));
+    if(!hosting&&host&&Date.now()-jt>1500&&rank>=max&&!busy){leave();show('join');$('#msg').textContent='That lobby is full.';return requestAnimationFrame(loop)}
+    $('#count').textContent=`Players: ${ps.length}/${max}`;$('#max').textContent=`Max players: ${max}`;$('#less').hidden=$('#more').hidden=!hosting;
+    const key=ps.map(p=>label(p)+p.presence.c).join();if(key!==listKey){listKey=key;$('#list').replaceChildren(...ps.map(p=>{const e=document.createElement('span');e.textContent='● '+label(p);e.style.color=colOf(p);return e}))}
+    $('#start').hidden=!hosting;$('#start').disabled=ps.length<3||busy;
+    $('#wait').textContent=!host?'No host here yet. Check the code, or wait for the host.':busy?'A round is in progress. Wait for the next one.':hosting?(ps.length<3?'Share the code. You need at least 3 players.':'Ready when you are.'):'Waiting for the host to start the game…';
+    if(game&&Array.isArray(game.ids)&&game.ids.includes(myId())&&!seen.has(game.id))begin(game)}
+  if(playing)update(dt);
+  if($('#game').classList.contains('on'))draw();
+  requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+$('#multi').onclick=()=>show('join');
+$('#solo').onclick=()=>{room=null;begin({id:Date.now(),ids:['me'],imp:''})};
+$('#go').onclick=()=>enter($('#code').value,false);
+$('#code').onkeydown=e=>{if(e.key==='Enter')enter(e.target.value,false)};
+$('#make').onclick=()=>{const c=Math.random().toString(36).slice(2,7).toUpperCase();$('#code').value=c;enter(c,true)};
+$('#start').onclick=()=>{const ids=all().sort((a,b)=>a.presence.t-b.presence.t).slice(0,size).map(p=>p.peer);set({game:{id:Date.now(),ids,imp:ids[Math.random()*ids.length|0]}})};
+$('#kill').onclick=()=>{if(me.target&&me.cool<=0){me.kills.push(me.target);me.cool=20;set({kills:[...me.kills]})}};
+$('#report').onclick=()=>set({meet:G.mn+1});
+$('#name').value=myName;$('#name').oninput=e=>{try{localStorage.setItem('n',e.target.value)}catch(x){}};swatches();
+const resize=d=>{size=Math.min(10,Math.max(3,all().length,size+d));set({size})};$('#less').onclick=()=>resize(-1);$('#more').onclick=()=>resize(1);
+$('#mapb').onclick=()=>mapOpen=!mapOpen;$('#quit').onclick=leave;
+document.querySelectorAll('.back').forEach(b=>b.onclick=leave);
+onkeydown=e=>{const k=e.key.toLowerCase();keys[k]=true;if(playing&&k==='m'&&!e.repeat)mapOpen=!mapOpen;if(playing&&k.startsWith('arrow'))e.preventDefault()};
+onkeyup=e=>keys[e.key.toLowerCase()]=false;
+const aim=e=>{const r=cv.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=e.clientY-r.top-r.height/2;touch=Math.hypot(x,y)>18?[x,y]:null};
+cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);aim(e)};cv.onpointermove=e=>{if(e.buttons)aim(e)};cv.onpointerup=cv.onpointercancel=()=>touch=null;
+</script>
+</body>
+
+</body></html>
