@@ -1,4 +1,5 @@
-<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<!doctype html>
+<meta charset="utf-8">
 <title>Lights Out</title>
 <meta name="claude:search" content="Lights Out is a top-down horror game set on a dark spaceship for 3 or more astronauts who join with a lobby code. One is a hidden imposter; the crew repair the ship, report bodies and vote.">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -33,6 +34,24 @@ p{margin:0}
 <button id="go">Join lobby</button><button id="make">Host a new lobby</button><p id="msg"></p><button class="back">Back to menu</button></section>
 <section id="lobby"><h1 id="title"></h1><p id="count"></p><div id="list"></div><div id="size"><button id="less" aria-label="Fewer players">−</button><span id="max"></span><button id="more" aria-label="More players">+</button></div><p id="wait"></p><button id="start">Start game</button><button class="back">Leave lobby</button></section>
 <section id="game"><canvas></canvas><p id="hud"></p><div id="acts"><button id="quit">Leave</button><button id="mapb">Map (M)</button><button id="report">Report body</button><button id="kill">Kill</button></div><div id="panel"></div></section>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
+<script>
+window.claude={use:async()=>window.Peer?{join}:null};
+function join(name){return new Promise((ok,fail)=>{
+  const hubId='lightsout-v1-'+name;let peer=new Peer(hubId),mine={},list=[],me=hubId,up=null,timer=0;const links=new Map(),states={};
+  const t=setTimeout(()=>{peer.destroy();fail(new Error('timeout'))},12000);
+  const view=o=>list=Object.entries(o).map(([id,presence])=>({peer:id,sameTab:id===me,presence:id===me?mine:presence}));
+  const flush=()=>{timer=0;if(up){if(up.open)up.send(mine);return}states[me]=mine;view(states);links.forEach(c=>c.open&&c.send(states))};
+  const api={peers:()=>list,presence:async o=>{Object.assign(mine,o);const p=list.find(p=>p.sameTab);if(p)p.presence=mine;if(!timer)timer=setTimeout(flush,50)},leave:()=>peer.destroy()};
+  const ready=()=>{clearTimeout(t);ok(api)};
+  peer.on('open',()=>{states[me]=mine;view(states);ready()});
+  peer.on('connection',c=>{c.on('open',()=>links.set(c.peer,c));c.on('data',d=>{states[c.peer]=d;flush()});c.on('close',()=>{links.delete(c.peer);delete states[c.peer];flush()})});
+  peer.on('error',e=>{if(e.type!=='unavailable-id'){clearTimeout(t);fail(e);return}
+    peer.destroy();peer=new Peer();
+    peer.on('error',fail);
+    peer.on('open',id=>{me=id;up=peer.connect(hubId,{reliable:true});view({[id]:mine});up.on('open',()=>{up.send(mine);ready()});up.on('data',view);up.on('close',()=>view({[me]:mine}))})});
+})}
+</script>
 <script>
 const $=q=>document.querySelector(q),cv=$('canvas'),cx=cv.getContext('2d'),T=70;
 const rooms=[[1,8,7,8,'Engines'],[11,2,8,6,'Medbay'],[11,16,8,6,'Cargo hold'],[16,9,9,6,'Mess hall'],[23,2,8,6,'Reactor'],[23,16,8,6,'Oxygen'],[34,8,8,8,'Bridge']];
@@ -55,7 +74,7 @@ const set=o=>room&&room.presence(o).catch(()=>{});
 async function enter(c,host){
   c=c.toUpperCase().replace(/[^A-Z0-9]/g,'');
   if(c.length<3){$('#msg').textContent='Type a code with at least 3 letters or numbers.';return}
-  if(!api){$('#msg').textContent=ready?'Multiplayer can’t connect here. Open the shared game page while signed in.':'Still connecting. Try again in a moment.';return}
+  if(!api){$('#msg').textContent=ready?'Multiplayer can’t connect here. Check your internet connection and reload.':'Still connecting. Try again in a moment.';return}
   const n=++joinNo;$('#msg').textContent='Joining…';
   try{const r=await api.join('ship-'+c.toLowerCase());if(n!==joinNo){r.leave();return}
     room=r;hosting=host;seen=new Set();jt=Date.now();size=10;color=pref;myName=$('#name').value.trim()||'Astronaut';await r.presence({host,g:0,game:null,t:jt,c:color,name:myName,size});$('#title').textContent=c;$('#msg').textContent='';show('lobby')
@@ -68,7 +87,7 @@ function begin(game){
   me={x:18+n%5*1.2,y:11+(n/5|0)*1.5,done:[],kills:[],hold:0,cool:15,used:false};
   G.tasks=[0,1,2,3,4,5].sort(()=>Math.random()-.5).slice(0,3);
   playing=true;keys={};touch=null;$('#panel').style.display='none';show('game');cv.width=cv.clientWidth;cv.height=cv.clientHeight;
-  set({g:gid,x:me.x,y:me.y,done:0,kills:[],meet:0,vote:null,res:null,over:null});
+  set({g:gid,x:me.x,y:me.y,done:0,kills:[],body:null,meet:0,vote:null,res:null,over:null});
   if(!solo){const g=G,imp=id===g.imp;panel('Get ready…',[]);
     setTimeout(()=>{if(G!==g||!playing)return;panel(imp?'You are the Imposter':'You are a CrewMate',[]);$('#panel').className=imp?'pop bad':'pop'},2000);
     setTimeout(()=>{if(G===g&&playing&&!g.meet){$('#panel').className='';$('#panel').style.display='none'}},5500)}
@@ -82,7 +101,7 @@ const num=id=>label(who(id));
 const crew=()=>all().filter(p=>p.presence.g===gid&&G.ids.includes(p.peer));
 const alive=()=>crew().filter(p=>!G.dead.has(p.peer));
 const near=(a,b,d)=>Math.hypot(a.x-b.x,a.y-b.y)<d;
-const pos=p=>({x:+p.presence.x||0,y:+p.presence.y||0});
+const pos=p=>({x:+p.presence.x||0,y:+p.presence.y||0}),bodyOf=p=>Array.isArray(p.presence.body)?{x:+p.presence.body[0]||0,y:+p.presence.body[1]||0}:null;
 
 function meeting(n){
   G.mn=n;G.meet=true;G.until=Date.now()+60000;G.voted=null;G.dead.forEach(d=>G.cleared.add(d));ballot();
@@ -98,7 +117,7 @@ function referee(){
 }
 function sync(){
   const c=crew(),ref=referee(),imp=c.find(p=>p.peer===G.imp);
-  if(imp&&Array.isArray(imp.presence.kills))imp.presence.kills.forEach(v=>{if(v===G.id&&!G.dead.has(v)){G.anim=Date.now();G.killer=colOf(imp);mapOpen=false}G.dead.add(v)});
+  if(imp&&Array.isArray(imp.presence.kills))imp.presence.kills.forEach(v=>{if(v===G.id&&!G.dead.has(v)){G.anim=Date.now();G.killer=colOf(imp);me.body={x:me.x,y:me.y};set({body:[me.x,me.y]});mapOpen=false}G.dead.add(v)});
   const n=Math.max(0,...c.map(p=>+p.presence.meet||0));
   if(!G.meet&&n>G.mn)meeting(n);
   const res=ref?.presence.res;
@@ -142,7 +161,7 @@ function update(dt){
   const targets=imp&&!ghost?alive().filter(p=>!p.sameTab&&near(me,pos(p),1.3)):[];
   $('#kill').hidden=!imp||ghost;$('#kill').disabled=me.cool>0||!targets.length;$('#kill').textContent=me.cool>0?`Kill (${Math.ceil(me.cool)})`:'Kill';
   me.target=targets[0]?.peer;
-  const body=!ghost&&crew().some(p=>G.dead.has(p.peer)&&!G.cleared.has(p.peer)&&near(me,pos(p),2));
+  const body=!ghost&&crew().some(p=>G.dead.has(p.peer)&&!G.cleared.has(p.peer)&&bodyOf(p)&&near(me,bodyOf(p),2));
   $('#report').hidden=solo||!body;
   $('#hud').textContent=(imp?'You are the imposter. Get close and kill.':`Repairs ${me.done.length}/3. Stand still on your yellow panels.`)+(ghost?' You are a ghost; finish your repairs.':'');
   set({x:+me.x.toFixed(2),y:+me.y.toFixed(2),done:me.done.length});
@@ -173,10 +192,11 @@ function draw(){
     if(n){cx.fillStyle='#4b5c80';[0,c-2].forEach(i=>{cx.fillRect(X(a+i)+8,Y(b)+3,T*2-16,12);cx.fillStyle='#45c5cf';cx.fillRect(X(a+i)+20,Y(b)+6,16,5);cx.fillStyle='#4b5c80'})}});
   G.tasks.forEach(i=>{const[a,b]=stations[i];cx.fillStyle=me.done.includes(i)?'#4fbf7a':G.id===G.imp?'#5a4a2a':'#e8b45a';cx.fillRect(X(a)+8,Y(b)+10,T-16,T-22)});
   if(me.hold){cx.fillStyle='#4fbf7a';cx.fillRect(w/2-30,h/2+48,me.hold*20,6)}
-  if(!solo)crew().forEach(p=>{if(p.sameTab)return;const q=pos(p),dead=G.dead.has(p.peer);
-    if(dead&&G.cleared.has(p.peer))return;if(!near(me,q,6)&&!G.dead.has(G.id))return;
+  if(!solo)crew().forEach(p=>{if(p.sameTab)return;const dead=G.dead.has(p.peer),q=dead?bodyOf(p):pos(p);
+    if(!q||(dead&&G.cleared.has(p.peer)))return;if(!near(me,q,6)&&!G.dead.has(G.id))return;
     const k=walk[p.peer]||(walk[p.peer]={x:q.x,y:q.y,at:0});if(k.x!==q.x||k.y!==q.y){if(k.x!==q.x)k.dir=Math.sign(q.x-k.x);else k.dir=0;Object.assign(k,{x:q.x,y:q.y,at:Date.now()})}
     astronaut(X(q.x),Y(q.y),label(p),dead,colOf(p),!dead&&Date.now()-k.at<150,1.6,Date.now()-k.at<150?k.dir:0)});
+  if(G.dead.has(G.id)&&!G.cleared.has(G.id)&&me.body)astronaut(X(me.body.x),Y(me.body.y),myName,true,COL[color],0,1.6);
   astronaut(w/2,h/2,myName,false,COL[color],me.moving,1.6,me.moving?me.face:0);
   const g=cx.createRadialGradient(w/2,h/2,60,w/2,h/2,T*(G.id===G.imp?5.5:4.5));
   g.addColorStop(0,'transparent');g.addColorStop(1,G.dead.has(G.id)?'rgba(0,0,0,.6)':'rgba(0,0,0,.96)');cx.fillStyle=g;cx.fillRect(0,0,w,h);
@@ -224,5 +244,3 @@ const aim=e=>{const r=cv.getBoundingClientRect(),x=e.clientX-r.left-r.width/2,y=
 cv.onpointerdown=e=>{cv.setPointerCapture(e.pointerId);aim(e)};cv.onpointermove=e=>{if(e.buttons)aim(e)};cv.onpointerup=cv.onpointercancel=()=>touch=null;
 </script>
 </body>
-
-</body></html>
