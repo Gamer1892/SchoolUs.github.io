@@ -55,13 +55,19 @@ input{text-align:center;box-shadow:inset 0 3px 8px #0008}
 #hud{width:fit-content;max-width:calc(100% - 52px);background:#0a0f2cd9;border:2px solid var(--line);border-radius:14px;padding:6px 12px}
 #lobby.on{max-width:none;justify-content:flex-start;padding:10px;gap:8px}#lobby h1{font-size:30px;margin:0}
 #lobby #room{flex:1 0 0;height:auto;min-height:60vh;width:100%;box-sizing:border-box}#opts{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+
+#meet{inset:8px;border:12px solid #222a3d;border-radius:28px;outline:3px solid #7d8bb5;background:linear-gradient(160deg,#1f3570,#0a1030);max-width:520px;box-shadow:0 0 40px #35e0e866}
+#meet::before{content:"";width:8px;height:8px;flex:none;border-radius:50%;background:#35e0e8;align-self:center}
+#votes{display:grid;grid-template-columns:1fr 1fr;gap:8px}#votes div{gap:4px}#votes div>button{padding:4px 8px;min-width:0}
+#votes div>button:first-child{display:flex;align-items:center;gap:6px;overflow:hidden;font-size:15px}#votes canvas{width:30px;height:42px;flex:none;display:block}
+#namer{display:flex;gap:6px;justify-content:center}#namer input{width:12em;font-size:16px;letter-spacing:0;text-transform:none}#nmsg:empty{display:none}
 </style>
 <body>
 <section id="menu" class="on"><h1>Lights Out</h1><input id="name" maxlength="12" placeholder="YOUR NAME" aria-label="Your name"><div id="sw"></div><button id="multi">Multiplayer</button><button id="solo">Explore the ship alone</button>
 <p>One of your crew is an imposter. Every suit looks the same.</p></section>
 <section id="join"><h1>Find your crew</h1><input id="code" maxlength="8" placeholder="CODE" aria-label="Lobby code" autocomplete="off">
 <button id="go">Join lobby</button><button id="make">Host a new lobby</button><p id="msg"></p><button class="back">Back to menu</button></section>
-<section id="lobby"><h1 id="title"></h1><p id="count"></p><canvas id="room"></canvas><div id="opts"><label id="durl">Meeting length <select id="dur"><option value="30">30 seconds</option><option value="60" selected>60 seconds</option><option value="90">90 seconds</option><option value="120">2 minutes</option></select></label><label>Speed <select id="spd"><option value="1">1.0x</option><option value="1.5">1.5x</option><option value="2">2.0x</option></select></label><label>Normal <select id="cn"><option value="0">0%</option><option value="25">25%</option><option value="50" selected>50%</option><option value="75">75%</option><option value="100">100%</option></select></label><label>Shapeshifter <select id="cs"><option value="0">0%</option><option value="25" selected>25%</option><option value="50">50%</option><option value="75">75%</option><option value="100">100%</option></select></label><label>Viper <select id="cv"><option value="0">0%</option><option value="25" selected>25%</option><option value="50">50%</option><option value="75">75%</option><option value="100">100%</option></select></label></div><div id="list"></div><div id="size"><button id="less" aria-label="Fewer players">−</button><span id="max"></span><button id="more" aria-label="More players">+</button></div><p id="wait"></p><button id="start">Start game</button><button class="back">Leave lobby</button></section>
+<section id="lobby"><h1 id="title"></h1><p id="count"></p><canvas id="room"></canvas><div id="namer"><input id="lname" maxlength="12" aria-label="Your name"><button id="rename">Change name</button></div><p id="nmsg" role="status"></p><div id="opts"><label id="durl">Meeting length <select id="dur"><option value="30">30 seconds</option><option value="60" selected>60 seconds</option><option value="90">90 seconds</option><option value="120">2 minutes</option></select></label><label>Speed <select id="spd"><option value="1">1.0x</option><option value="1.5">1.5x</option><option value="2">2.0x</option></select></label><label>Normal <select id="cn"><option value="0">0%</option><option value="25">25%</option><option value="50" selected>50%</option><option value="75">75%</option><option value="100">100%</option></select></label><label>Shapeshifter <select id="cs"><option value="0">0%</option><option value="25" selected>25%</option><option value="50">50%</option><option value="75">75%</option><option value="100">100%</option></select></label><label>Viper <select id="cv"><option value="0">0%</option><option value="25" selected>25%</option><option value="50">50%</option><option value="75">75%</option><option value="100">100%</option></select></label></div><div id="list"></div><div id="size"><button id="less" aria-label="Fewer players">−</button><span id="max"></span><button id="more" aria-label="More players">+</button></div><p id="wait"></p><button id="start">Start game</button><button class="back">Leave lobby</button></section>
 <section id="game"><canvas></canvas><p id="hud"></p><div id="acts"><button id="quit">Leave</button><button id="mapb">Map (M)</button><button id="report">Report</button><button id="inject">💉 Inject</button><button id="shift">Shapeshift</button><button id="kill">Kill</button></div><div id="meet"><h2 id="clock"></h2><div id="votes"></div><div id="msgs"></div><div id="say"><input id="chat" maxlength="80" placeholder="Say something" aria-label="Chat"><button id="send">Send</button></div></div><div id="panel"></div></section>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/peerjs/1.5.4/peerjs.min.js"></script>
 <script>
@@ -106,7 +112,7 @@ async function enter(c,host){
   if(!api){$('#msg').textContent=ready?'Multiplayer can’t connect here. Check your internet connection and reload.':'Still connecting. Try again in a moment.';return}
   const n=++joinNo;$('#msg').textContent='Joining…';
   try{const r=await api.join('ship-'+c.toLowerCase());if(n!==joinNo){r.leave();return}
-    room=r;hosting=host;seen=new Set();jt=Date.now();size=10;color=pref;myName=$('#name').value.trim()||'Astronaut';await r.presence({host,g:0,game:null,t:jt,c:color,name:myName,size});$('#title').textContent=c;$('#msg').textContent='';show('lobby')
+    room=r;hosting=host;seen=new Set();jt=Date.now();$('#nmsg').textContent='';size=10;color=pref;myName=$('#name').value.trim()||'Astronaut';await r.presence({host,g:0,game:null,t:jt,c:color,name:myName,size});$('#title').textContent=c;$('#lname').value=myName;$('#msg').textContent='';show('lobby')
   }catch(e){$('#msg').textContent='Couldn’t join that lobby. Try again.'}
 }
 function leave(){joinNo++;if(room)room.leave();room=null;playing=false;mapOpen=false;$('#meet').style.display='none';$('#panel').style.display='none';show('menu')}
@@ -145,11 +151,14 @@ function meeting(n){
   G.reporter=crew().filter(p=>p.presence.meet===n).sort((a,b)=>a.presence.ct-b.presence.ct)[0]?.peer;
   me.chat=[];set({chat:[]});mapOpen=false;$('#panel').style.display='none';$('#meet').style.display='flex';$('#chat').value='';ballot();
 }
+const taken=n=>all().some(p=>!p.sameTab&&label(p).toLowerCase()===n.toLowerCase());
+function avatar(col){const c=document.createElement('canvas');c.width=40;c.height=56;const main=cx;cx=c.getContext('2d');astronaut(20,29,'',false,col);cx=main;return c}
 function ballot(){
   G.shown=alive().length;const out=G.dead.has(G.id),locked=G.voted!==null;
-  const row=(id,text)=>{const d=el('div','');d.append(el('button',text+(locked&&G.voted===id?'  🔒':''),()=>{G.pick=id;ballot()},out||locked));
+  const row=(id,text)=>{const d=el('div',''),gone=G.dead.has(id),b=el('button','',()=>{G.pick=id;ballot()},out||locked||gone);
+    b.append(...(id?[avatar(colOf(who(id)))]:[]),el('span',text+(gone?' ✖ out':'')+(locked&&G.voted===id?' 🔒':'')));d.append(b);
     if(G.pick===id&&!locked&&!out){const yes=el('button','✓',()=>{G.voted=id;set({vote:[G.mn,id]});ballot()}),no=el('button','✗',()=>{G.pick=null;ballot()});yes.setAttribute('aria-label','Confirm vote');no.setAttribute('aria-label','Cancel vote');d.append(yes,no)}return d};
-  $('#votes').replaceChildren(...alive().map(p=>row(p.peer,label(p)+(p.peer===G.reporter?' 📣':'')+(p.sameTab?' (you)':''))),row('','Skip vote'));
+  $('#votes').replaceChildren(...crew().map(p=>row(p.peer,label(p)+(p.peer===G.reporter?' 📣':'')+(p.sameTab?' (you)':''))),row('','Skip vote'));
   $('#chat').disabled=$('#send').disabled=out;
 }
 function chatter(){
@@ -295,6 +304,7 @@ function tick(){
   if(room&&!playing&&$('#lobby').classList.contains('on')){
     const ps=all(),me_=myId(),first=p=>p.presence.t<jt||(p.presence.t===jt&&p.peer<me_),rank=ps.filter(p=>!p.sameTab&&first(p)).length;
     if(ps.some(p=>!p.sameTab&&p.presence.c===color&&first(p))){color=COL.findIndex((c,i)=>!ps.some(p=>!p.sameTab&&p.presence.c===i));if(color<0)color=0;set({c:color})}
+    if(ps.some(p=>!p.sameTab&&first(p)&&label(p).toLowerCase()===myName.toLowerCase())){let i=2;while(taken(myName.slice(0,9)+' '+i))i++;$('#nmsg').textContent=`${myName} is taken, so you’re ${myName.slice(0,9)} ${i} for now.`;myName=myName.slice(0,9)+' '+i;$('#lname').value=myName;set({name:myName})}
     const host=ps.find(p=>p.presence.host),game=host?.presence.game,busy=ps.some(p=>p.presence.g);
     const max=hosting?size:Math.min(10,Math.max(3,+host?.presence.size||10));
     if(!hosting&&host&&Date.now()-jt>1500&&rank>=max&&!busy){leave();show('join');$('#msg').textContent='That lobby is full.';return}
@@ -334,6 +344,9 @@ $('#kill').onclick=()=>{if(me.target&&me.cool<=0){me.kills.push(me.target);me.co
 $('#inject').onclick=()=>{if(me.target&&me.icool<=0){me.sample=me.target;me.icool=25}};
 $('#shift').onclick=()=>{if(me.sample){me.disguise=me.sample;me.until=Date.now()+20000;set({disguise:me.sample})}};
 $('#report').onclick=()=>set({meet:G.mn+1,ct:Date.now()});
+$('#rename').onclick=()=>{const n=$('#lname').value.trim();if(!n)return;
+  if(taken(n)){$('#nmsg').textContent='That name is taken. Pick another one.';return}
+  myName=n;set({name:n});$('#name').value=n;try{localStorage.setItem('n',n)}catch(e){}$('#nmsg').textContent='Name changed.'};
 $('#send').onclick=talk;$('#chat').onkeydown=e=>{if(e.key==='Enter')talk()};
 $('#name').value=myName;$('#name').oninput=e=>{try{localStorage.setItem('n',e.target.value)}catch(x){}};swatches();
 const resize=d=>{size=Math.min(10,Math.max(3,all().length,size+d));set({size})};$('#less').onclick=()=>resize(-1);$('#more').onclick=()=>resize(1);
