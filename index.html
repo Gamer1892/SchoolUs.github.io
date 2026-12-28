@@ -98,7 +98,7 @@ try{pref=(+localStorage.getItem('c')||0)%10;myName=localStorage.getItem('n')||''
 const who=id=>all().find(p=>p.peer===id),label=p=>String(p?.presence.name||'Astronaut').slice(0,12),colOf=p=>COL[p?.presence.c]||COL[0];
 function swatches(){$('#sw').replaceChildren(...COL.map((c,i)=>{const b=document.createElement('button');b.style.background=c;b.setAttribute('aria-label','Suit color '+(i+1));b.setAttribute('aria-pressed',i===pref);b.onclick=()=>{pref=i;try{localStorage.setItem('c',i)}catch(e){}swatches()};return b}))}
 function hull(X,Y){cx.beginPath();HULL.forEach(([x,y],i)=>cx[i?'lineTo':'moveTo'](X(x),Y(y)));cx.closePath();cx.fillStyle='#2b3652';cx.fill();cx.strokeStyle='#8fa1c4';cx.lineWidth=4;cx.stroke()}
-const open=(x,y)=>[...rooms,...halls].some(([a,b,w,h])=>x>=a&&x<a+w&&y>=b&&y<b+h);
+const BTN={x:20.5,y:12},open=(x,y)=>[...rooms,...halls].some(([a,b,w,h])=>x>=a&&x<a+w&&y>=b&&y<b+h);
 let api=null,ready=false,room=null,hosting=false,gid=0,seen=new Set(),playing=false,solo=false,me,G,keys={},touch=null,joinNo=0;
 const show=id=>document.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.id===id));
 (async()=>{try{api=window.claude?await window.claude.use('room'):null}catch(e){}ready=true})();
@@ -223,9 +223,9 @@ function update(dt){
   const ss=imp&&!ghost&&G.role==='s';$('#inject').hidden=!ss;$('#shift').hidden=!ss;$('#inject').disabled=me.icool>0||!targets.length;
   if(me.disguise&&Date.now()>me.until){me.disguise=null;set({disguise:null})}
   $('#shift').disabled=!me.sample||!!me.disguise;$('#shift').textContent=me.disguise?`Disguised (${Math.ceil((me.until-Date.now())/1000)})`:me.sample?'Shapeshift: '+num(me.sample):'Shapeshift';
-  const body=!ghost&&crew().some(p=>G.dead.has(p.peer)&&!G.cleared.has(p.peer)&&bodyOf(p)&&melt(p.peer)<1&&near(me,bodyOf(p),2));
-  $('#report').hidden=solo||ghost;$('#report').disabled=me.rcool>0&&!body;
-  $('#hud').textContent=(imp?'You are the imposter. Get close and kill.':`Repairs ${me.done.length}/3. Stand still on your yellow panels.`)+(ghost?' You are a ghost; finish your repairs.':'');
+  const atBtn=near(me,BTN,1.6);
+  $('#report').hidden=solo||ghost||!atBtn;$('#report').disabled=me.rcool>0;$('#report').textContent=me.rcool>0?`Emergency (${Math.ceil(me.rcool)})`:'Emergency meeting';
+  $('#hud').textContent=(imp?'You are the imposter. Get close and kill.':`Repairs ${me.done.length}/3. Stand still on your yellow panels.`)+(ghost?' You are a ghost; finish your repairs.':' Meetings: red button in the Mess hall.');
   set({x:+me.x.toFixed(2),y:+me.y.toFixed(2),done:me.done.length});
 }
 function astronaut(x,y,tag,down,col,step=0,z=1,dir=0){
@@ -252,6 +252,8 @@ function draw(){
   zone.forEach(([a,b,c,d,n])=>{cx.fillStyle=n?'#1c2740':'#151e33';cx.fillRect(X(a),Y(b),c*T,d*T);
     cx.strokeStyle='#ffffff0f';cx.lineWidth=2;for(let i=0;i<c;i++)for(let j=0;j<d;j++)cx.strokeRect(X(a+i),Y(b+j),T,T);
     if(n){cx.fillStyle='#4b5c80';[0,c-2].forEach(i=>{cx.fillRect(X(a+i)+8,Y(b)+3,T*2-16,12);cx.fillStyle='#45c5cf';cx.fillRect(X(a+i)+20,Y(b)+6,16,5);cx.fillStyle='#4b5c80'})}});
+  const bx=X(BTN.x),by=Y(BTN.y),disc=(y,r,c)=>{cx.fillStyle=c;cx.beginPath();cx.arc(bx,y,r,0,7);cx.fill()};
+  disc(by,34,'#56647f');disc(by,26,'#f0cf45');disc(by+2,19,'#7a1220');disc(by-3,19,'#ff3b47');disc(by-9,6,'#ffffff88');
   G.tasks.forEach(i=>{const[a,b]=stations[i];cx.fillStyle=me.done.includes(i)?'#4fbf7a':G.id===G.imp?'#5a4a2a':'#e8b45a';cx.fillRect(X(a)+8,Y(b)+10,T-16,T-22)});
   if(me.hold){cx.fillStyle='#4fbf7a';cx.fillRect(w/2-30,h/2+48,me.hold*20,6)}
   if(!solo)crew().forEach(p=>{if(p.sameTab)return;const dead=G.dead.has(p.peer),q=dead?bodyOf(p):pos(p);
@@ -267,6 +269,7 @@ function draw(){
   if(mapOpen){const k=Math.min(w/52,h/28),MX=x=>w/2+(x-23.5)*k,MY=y=>h/2+(y-12)*k;cx.fillStyle='#04060def';cx.fillRect(0,0,w,h);hull(MX,MY);
     [...halls,...rooms].forEach(([a,b,c,d])=>{cx.fillStyle='#121a2e';cx.fillRect(MX(a),MY(b),c*k,d*k)});
     cx.fillStyle='#fff';cx.textAlign='center';cx.font=`${Math.max(9,k*.9)}px Fredoka,sans-serif`;rooms.forEach(([a,b,c,d,n])=>cx.fillText(n,MX(a+c/2),MY(b+d/2)));
+    cx.fillStyle='#ff3b47';cx.fillRect(MX(BTN.x)-4,MY(BTN.y)-4,8,8);
     cx.fillStyle=COL[color];cx.beginPath();cx.arc(MX(me.x),MY(me.y),6,0,7);cx.fill()}
   const c=G.cut&&(Date.now()-G.cut.t)/5000;
   if(c!==null&&c!==undefined&&c<1){cx.fillStyle='#02030a';cx.fillRect(0,0,w,h);cx.fillStyle='#fff';for(let i=0;i<120;i++)cx.fillRect((i*197)%w,(i*89+c*200)%h,2,2);
